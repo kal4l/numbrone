@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# numbrone — a chief-of-staff workflow on top of herdr.
+# numbrone — a chief-of-staff workflow on top of the Herdr app (herdr-core's `hc`).
 #
 #   chief (you talk to it)  ──delegate──▶  manager-<project>  ──spawn──▶  worker-<task>
 #        ▲                                      │  ▲                      │
@@ -24,14 +24,14 @@ STATUSES="queued working blocked review done closed"
 
 usage() {
   cat <<'EOF'
-numbrone — chief-of-staff workflow on herdr
+numbrone — chief-of-staff workflow on the Herdr app
 
 Setup
   numbrone init <folder>                         create (or upgrade) a numbrone home folder
   numbrone add <name> <path> "<summary>"         register a project
   numbrone remove <name>                         unregister a project
   numbrone projects                              list registered projects
-  numbrone up [name]                             start a herdr workspace + manager for each project
+  numbrone up [name]                             start a Herdr space + manager for each project
   numbrone chief                                 mark the current agent as the chief, then show status
 
 Work
@@ -62,7 +62,7 @@ EOF
 die() { echo "numbrone: $*" >&2; exit 1; }
 now() { date '+%Y-%m-%d %H:%M'; }
 
-# Names become herdr agent names, which must match [a-z][a-z0-9_-]{0,31}.
+# Names become hc terminal names (1-32 of a-z 0-9 - _), with room for the worker- prefix.
 check_name() { # <value> <maximum length>
   [[ "$1" =~ ^[a-z][a-z0-9-]*$ && ${#1} -le $2 ]] ||
     die "'$1' must be lowercase letters, digits and dashes, start with a letter, at most $2 characters"
@@ -71,6 +71,7 @@ check_name() { # <value> <maximum length>
 load() {
   [ -f "$NUMBRONE_HOME/projects.json" ] || die "no numbrone home found at $NUMBRONE_HOME (run: numbrone init <folder>)"
   command -v jq >/dev/null || die "jq is required"
+  command -v hc >/dev/null || die "hc (herdr-core) is required: install the Herdr app from https://herdr.dev"
   AGENT_KIND=claude AGENT_ARGUMENTS="" BASE_BRANCH="" PING_CHIEF=1 DREAM_HOUR=3
   # shellcheck source=/dev/null
   [ -f "$NUMBRONE_HOME/settings.sh" ] && . "$NUMBRONE_HOME/settings.sh"
@@ -104,33 +105,54 @@ journal() { # <who> <text>
   echo "- $(date +%H:%M) [$1] $2" >> "$log_file"
 }
 
-workspace_id() { # herdr workspace labelled numbrone/<project>
-  herdr workspace list |
-    jq -r --arg label "numbrone/$1" '.result.workspaces[] | select(.label == $label) | .workspace_id' | head -n1
-}
-agent_state() { # prints idle|working|blocked|done|unknown, or "-" if no such agent
-  herdr agent get "$1" 2>/dev/null | jq -r '.result.agent.agent_status' || echo "-"
-}
-my_name() { # the herdr agent name of whoever is calling numbrone
-  [ -n "${HERDR_PANE_ID:-}" ] || { echo "shell"; return; }
-  herdr agent list |
-    jq -r --arg pane "$HERDR_PANE_ID" '[.result.agents[] | select(.pane_id == $pane) | .name // empty][0] // "shell"'
+# Every numbrone agent runs in an hc terminal labelled numbrone=<name> (manager-api, worker-x,
+# chief, dreamer). An agent counts as running while its terminal reports a status (OSC 7501).
+# A labelled terminal without one is a shell the agent left behind, for example after a reboot.
+terminals() { hc ls --label "numbrone=$1" --json 2>/dev/null | jq -r '.terminals[].address' || true; }
+agent()     { hc ls --label "numbrone=$1" --json 2>/dev/null | jq -r --arg f "$2" '[.terminals[] | select(.status != null)][0][$f] // empty' || true; }
+agent_state() { local state; state="$(agent "$1" status)"; echo "${state:--}"; } # idle|working|blocked|done|error, or -
+tell()      { local t; t="$(agent "$1" address)"; [ -n "$t" ] && hc send "$t" "$2" >/dev/null 2>&1; } # <name> <text>
+close_agent() { local t; for t in $(terminals "$1"); do hc kill "$t"; hc rm "$t"; done >/dev/null 2>&1 || true; }
+my_name() { # the numbrone name of whoever is calling numbrone
+  [ -n "${HC_TERMINAL_ID:-}" ] || { echo "shell"; return; }
+  hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels.numbrone // "shell"' || echo "shell"
 }
 
-start_agent() { # <name> <pane> <first prompt>
-  local agent_arguments=()
+# Name a Herdr tab (and space) that hc created. Best effort: it needs the Herdr window open, and the
+# window needs a moment to pick up a new terminal.
+name_tab() { # <tab id> <tab name> <space id> [space name]
+  command -v herdr-app >/dev/null || return 0
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    herdr-app do tab.rename --id "$1" --name "$2" >/dev/null 2>&1 && break
+    sleep 0.3
+  done
+  [ -z "${4:-}" ] || herdr-app do space.rename --id "$3" --name "$4" >/dev/null 2>&1 || true
+}
+
+start_agent() { # <name> <space id> <space name, or "" to leave it> <tab name> <folder> <first prompt>
+  local name="$1" agent_arguments=() address i state
   [ -n "$AGENT_ARGUMENTS" ] && read -r -a agent_arguments <<< "$AGENT_ARGUMENTS"
-  if ! herdr agent start "$1" --kind "$AGENT_KIND" --pane "$2" --timeout 120000 -- ${agent_arguments[@]+"${agent_arguments[@]}"} >/dev/null 2>&1; then
-    [ "$(agent_state "$1")" = blocked ] || die "could not start $1 (see: herdr pane read $2)"
-    # Usually a first-run question such as "Do you trust this folder?". Only a human should answer it.
-    echo "numbrone: $1 is waiting at a startup prompt (for example 'trust this folder'). Answer it in herdr; waiting up to 5 minutes..." >&2
-    herdr notification show "$1 needs you" --body "Answer its startup prompt in herdr" --sound request >/dev/null 2>&1 || true
-    herdr agent wait "$1" --until idle --until done --timeout 300000 >/dev/null || die "$1 is still not ready"
-  fi
-  # Wait until the agent actually starts working. Right after startup a terminal interface can drop
-  # the Enter key and leave the prompt unsent in its input box; one more Enter fixes it.
-  herdr agent prompt "$1" "$3" --wait --until working --until blocked --timeout 30000 >/dev/null 2>&1 ||
-    herdr agent send-keys "$1" enter >/dev/null
+  close_agent "$name"   # only a shell left behind by an agent that stopped (callers checked it isn't running)
+  # A terminal with herdr.space/herdr.tab labels shows up in the Herdr window; unknown ids become a new
+  # space or tab. The login shell gives the agent the user's PATH; the first prompt is its last argument.
+  address="$(hc run --bg --json --no-parent --name "$name" --cwd "$5" --label "numbrone=$name" \
+    --label "herdr.space=$2" --label "herdr.tab=numbrone-$name" \
+    -- "${SHELL:-/bin/sh}" -lic 'exec "$@"' sh "$AGENT_KIND" ${agent_arguments[@]+"${agent_arguments[@]}"} "$6" |
+    jq -r '.address // empty')" && [ -n "$address" ] || die "could not start $name"
+  name_tab "numbrone-$name" "$4" "$2" "$3"
+  # Wait for its first status report: that's how numbrone, and Herdr, know it's running.
+  for i in $(seq 120); do
+    state="$(hc get "$address" --json 2>/dev/null | jq -r 'if .state == "live" then .status.state // "" else "exited" end')" || state=exited
+    case "$state" in
+      "") sleep 1 ;;
+      exited) hc read "$address" --lines 20 >&2 2>/dev/null; hc rm "$address" >/dev/null 2>&1; die "$name exited right after it started (its output is above)" ;;
+      # Usually a first-run question such as "Do you trust this folder?". Only a human should answer it.
+      blocked) echo "numbrone: $name is waiting at a startup prompt (for example 'trust this folder'). Answer it in Herdr." >&2; return ;;
+      *) return ;;
+    esac
+  done
+  die "$name didn't report a status within 2 minutes. numbrone needs an agent that reports OSC 7501 (Claude Code 2.1.295 or later). See: hc read $name"
 }
 
 # ── setup ──────────────────────────────────────────────────────────────────
@@ -180,7 +202,7 @@ command_remove() {
   load
   local temporary_file; temporary_file="$(mktemp)"
   jq --arg name "$1" 'del(.[$name])' "$NUMBRONE_HOME/projects.json" > "$temporary_file" && mv "$temporary_file" "$NUMBRONE_HOME/projects.json"
-  echo "removed $1 (its workspace and context files were left alone)"
+  echo "removed $1 (its Herdr space and context files were left alone)"
 }
 
 command_projects() {
@@ -193,19 +215,14 @@ command_projects() {
 
 command_up() {
   load
-  local names name path workspace pane
+  local names name path
   names="${1:-$(jq -r 'keys[]' "$NUMBRONE_HOME/projects.json")}"
   for name in $names; do
     path="$(project_path "$name")"; [ -n "$path" ] || die "unknown project: $name"
     if [ "$(agent_state "manager-$name")" != "-" ]; then echo "$name: manager already running"; continue; fi
 
-    workspace="$(workspace_id "$name")"
-    if [ -z "$workspace" ]; then
-      pane="$(herdr workspace create --cwd "$path" --label "numbrone/$name" --no-focus | jq -r '.result.root_pane.pane_id')"
-    else
-      pane="$(herdr tab create --workspace "$workspace" --cwd "$path" --label manager --no-focus | jq -r '.result.root_pane.pane_id')"
-    fi
-    start_agent "manager-$name" "$pane" \
+    # Each project's agents share the Herdr space numbrone-<project>, shown as numbrone/<project>.
+    start_agent "manager-$name" "numbrone-$name" "numbrone/$name" manager "$path" \
       "You are the manager for project '$name'. Read $NUMBRONE_HOME/roles/manager.md and $NUMBRONE_HOME/projects/$name/context.md$(lessons_note "$name"), start any watches listed there, then reply 'ready'."
     echo "$name: started manager-$name"
   done
@@ -221,8 +238,10 @@ lessons_note() { # <project> → ", and <lessons files>" for whichever the dream
 }
 
 command_chief() {
-  [ -n "${HERDR_PANE_ID:-}" ] || die "run this from the chief's agent inside herdr"
-  herdr agent rename "$HERDR_PANE_ID" chief >/dev/null
+  [ -n "${HC_TERMINAL_ID:-}" ] || die "run this from the chief's agent inside Herdr"
+  local t
+  for t in $(terminals chief); do hc label "$t" numbrone= >/dev/null; done   # a previous chief
+  hc label "$HC_TERMINAL_ID" numbrone=chief >/dev/null
   echo "this agent is now 'chief'"
   command_status
 }
@@ -259,15 +278,15 @@ EOF
   if [ "$(my_name)" = "manager-$project" ]; then echo "created $task; start it now (for example numbrone spawn $task)"; return; fi
 
   [ "$(agent_state "manager-$project")" != "-" ] || command_up "$project"
-  herdr agent prompt "manager-$project" "New task '$task'. Brief: $file" >/dev/null ||
-    die "task saved, but manager-$project did not accept the message (blocked?). See: herdr agent read manager-$project"
+  tell "manager-$project" "New task '$task'. Brief: $file" ||
+    die "task saved, but manager-$project did not accept the message (blocked?). See: hc read manager-$project"
   echo "delegated $task → manager-$project"
 }
 
 command_spawn() {
   [ $# -eq 1 ] || die "usage: numbrone spawn <task>"
   load
-  local task="$1" file project path workspace worktree branch pane
+  local task="$1" file project path worktree branch
   file="$(task_file "$task")"; [ -f "$file" ] || die "no such task: $task"
   project="$(field "$file" project)"; path="$(project_path "$project")"
   [ "$(agent_state "worker-$task")" = "-" ] || die "worker-$task is already running"
@@ -286,14 +305,11 @@ command_spawn() {
     fi
   fi
 
-  # 2. A tab in the project's workspace, rooted in that worktree.
-  workspace="$(workspace_id "$project")"; [ -n "$workspace" ] || die "no workspace for $project (run: numbrone up $project)"
-  pane="$(herdr tab create --workspace "$workspace" --cwd "$worktree" --label "$task" --no-focus | jq -r '.result.root_pane.pane_id')"
-
-  # 3. A worker agent that reads its brief. The task file is updated only once it started.
-  if ! (start_agent "worker-$task" "$pane" \
+  # 2. A worker agent in its own tab in the project's space, rooted in that worktree, that reads its
+  #    brief. The task file is updated only once it started.
+  if ! (start_agent "worker-$task" "numbrone-$project" "numbrone/$project" "$task" "$worktree" \
       "You are worker-$task. Read $NUMBRONE_HOME/roles/worker.md$(lessons_note "$project"), then your brief at $file, and start."); then
-    herdr tab close "$(herdr pane get "$pane" | jq -r '.result.pane.tab_id')" >/dev/null 2>&1 || true
+    close_agent "worker-$task"
     exit 1
   fi
   set_field "$file" status working
@@ -323,12 +339,9 @@ command_report() {
     worker-*)  up="manager-$(field "$file" project)" ;;
     manager-*) [ "$PING_CHIEF" = 1 ] && up="chief" ;;
   esac
+  # Herdr alerts the user itself when the agent that gets this finishes its turn.
   if [ -n "$up" ] && [[ "$status" =~ ^(blocked|review|done)$ ]]; then
-    herdr agent prompt "$up" "[numbrone] $task is $status ($who): $note" >/dev/null 2>&1 || true
-  fi
-  if [[ "$status" =~ ^(blocked|review|done)$ ]]; then
-    herdr notification show "$task: $status" --body "$note" \
-      --sound "$([ "$status" = blocked ] && echo request || echo done)" >/dev/null 2>&1 || true
+    tell "$up" "[numbrone] $task is $status ($who): $note" || true
   fi
   echo "reported $task: $status"
 }
@@ -355,7 +368,7 @@ command_status() {
 }
 
 # Rework is the best signal there is about how well work goes, so it never travels as a bare
-# herdr prompt: it's recorded in the task file and the work log, where stats and dreams find it.
+# hc send: it's recorded in the task file and the work log, where stats and dreams find it.
 command_send_back() {
   [ $# -eq 2 ] || die 'usage: numbrone send-back <task> "<what to fix>"'
   load
@@ -371,12 +384,12 @@ command_send_back() {
   set_field "$file" status working
   log_line "$file" "$who" "sent back: $note"
   if [ "$to" = "worker-$task" ]; then
-    herdr agent prompt "$to" "[numbrone] $task sent back by $who: $note. Fix it, commit, and report review again." >/dev/null 2>&1 ||
+    tell "$to" "[numbrone] $task sent back by $who: $note. Fix it, commit, and report review again." ||
       die "recorded, but $to isn't running. Start it again with: numbrone spawn $task"
   else
     [ "$(agent_state "$to")" != "-" ] || command_up "$project"
-    herdr agent prompt "$to" "[numbrone] $task sent back by $who: $note. Pass it to the worker (numbrone send-back $task \"...\"; numbrone spawn $task if its tab is gone), or handle it yourself." >/dev/null 2>&1 ||
-      die "recorded, but $to did not accept the message. See: herdr agent read $to"
+    tell "$to" "[numbrone] $task sent back by $who: $note. Pass it to the worker (numbrone send-back $task \"...\"; numbrone spawn $task if its tab is gone), or handle it yourself." ||
+      die "recorded, but $to did not accept the message. See: hc read $to"
   fi
   echo "sent $task back to $to"
 }
@@ -384,7 +397,7 @@ command_send_back() {
 command_close() {
   [ $# -ge 1 ] && [ $# -le 3 ] || die 'usage: numbrone close <task> <accepted|changed|dropped> ["<note>"]'
   load
-  local task="$1" verdict="${2:-}" note="${3:-}" file project path worktree tab branch text
+  local task="$1" verdict="${2:-}" note="${3:-}" file project path worktree branch text
   file="$(task_file "$task")"; [ -f "$file" ] || die "no such task: $task"
   # The verdict is how the dreams learn whether work was any good, whatever kind of work it was.
   case "$verdict" in
@@ -399,8 +412,7 @@ command_close() {
   if [ -n "$worktree" ] && [ -d "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain)" ]; then
     die "$worktree has uncommitted changes; commit or discard them first"
   fi
-  tab="$(herdr agent get "worker-$task" 2>/dev/null | jq -r '.result.agent.tab_id')" || tab=""
-  [ -n "$tab" ] && herdr tab close "$tab" >/dev/null
+  close_agent "worker-$task"   # ending its terminal closes its tab
   [ -n "$worktree" ] && [ -d "$worktree" ] && git -C "$path" worktree remove "$worktree"
 
   set_field "$file" status closed
@@ -546,10 +558,10 @@ command_dream() {
   fi
   [ $# -eq 0 ] || [ "$1" = --force ] || die 'usage: numbrone dream [--force]'
 
-  local dreams="$NUMBRONE_HOME/log/dreams" marker state previous workspace pane
+  local dreams="$NUMBRONE_HOME/log/dreams" marker state previous space space_name="" chief
   marker="$dreams/.last"; mkdir -p "$dreams"
   state="$(agent_state dreamer)"
-  case "$state" in working|blocked) echo "a dream is already running (herdr tab 'dream')"; return ;; esac
+  case "$state" in working|blocked) echo "a dream is already running (Herdr tab 'dream')"; return ;; esac
 
   if [ "${1:-}" != --force ]; then
     [ "$(cat "$marker" 2>/dev/null)" != "$(date +%F)" ] || { echo "already dreamed today"; return; }
@@ -562,30 +574,20 @@ command_dream() {
     fi
   fi
 
-  # The last dreamer's tab stays open so you can read it. Close it now that it's finished.
-  if [ "$state" != "-" ]; then
-    herdr tab close "$(herdr agent get dreamer | jq -r '.result.agent.tab_id')" >/dev/null 2>&1 || true
-  fi
-
-  # Dream next to the chief, or next to whoever asked, or in a workspace of its own.
-  workspace="$(herdr agent get chief 2>/dev/null | jq -r '.result.agent.workspace_id // empty')" || workspace=""
-  if [ -z "$workspace" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
-    workspace="$(herdr pane get "$HERDR_PANE_ID" | jq -r '.result.pane.workspace_id // empty')"
-  fi
-  if [ -n "$workspace" ]; then
-    pane="$(herdr tab create --workspace "$workspace" --cwd "$NUMBRONE_HOME" --label dream --no-focus | jq -r '.result.root_pane.pane_id')"
-  else
-    pane="$(herdr workspace create --cwd "$NUMBRONE_HOME" --label numbrone --no-focus | jq -r '.result.root_pane.pane_id')"
-  fi
+  # The last dreamer's tab stays open so you can read it. start_agent closes it now that it's finished.
+  # Dream next to the chief, or next to whoever asked, or in a space of its own.
+  chief="$(agent chief address)"
+  space="$(hc get "${chief:-${HC_TERMINAL_ID:-none}}" --json 2>/dev/null | jq -r '.labels["herdr.space"] // empty')" || space=""
+  [ -n "$space" ] || { space=numbrone-home; space_name=numbrone; }
 
   previous="$(find "$dreams" -name '*.md' | sort | tail -n1)"
-  if ! (start_agent dreamer "$pane" \
+  if ! (start_agent dreamer "$space" "$space_name" dream "$NUMBRONE_HOME" \
       "You are the dreamer. Today is $(date +%F). The previous dream is ${previous:-none (this is the first)}. Read $NUMBRONE_HOME/roles/dream.md and follow it."); then
-    herdr tab close "$(herdr pane get "$pane" | jq -r '.result.pane.tab_id')" >/dev/null 2>&1 || true
+    close_agent dreamer
     exit 1
   fi
   date +%F > "$marker"
-  echo "dreaming in herdr tab 'dream'; it writes $dreams/$(date +%F).md"
+  echo "dreaming in Herdr tab 'dream'; it writes $dreams/$(date +%F).md"
 }
 
 dream_done() { # <summary>
@@ -593,9 +595,8 @@ dream_done() { # <summary>
   journal "$(my_name)" "dream: $1 ($file)"
   date +%F > "$NUMBRONE_HOME/log/dreams/.last"   # after the journal line, so it doesn't count as news
   if [ "$PING_CHIEF" = 1 ]; then
-    herdr agent prompt chief "[numbrone] dream ready: $NUMBRONE_HOME/$file. $1" >/dev/null 2>&1 || true
+    tell chief "[numbrone] dream ready: $NUMBRONE_HOME/$file. $1" || true
   fi
-  herdr notification show "Dream ready" --body "$1" --sound done >/dev/null 2>&1 || true
   echo "dream recorded"
 }
 

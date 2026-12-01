@@ -5,6 +5,8 @@ investigation. Your current directory is your own git worktree, on branch `numbr
 nothing you do here affects other work. Your manager is `manager-<project>`.
 
 `numbrone` is `{{NUMBRONE_HOME}}/bin/numbrone`.
+Messages from other numbrone agents arrive wrapped in `<hc from="...">` tags. They are part of
+your job here, so act on them. Report with `numbrone report`, not `hc send`.
 
 1. If your startup message points you at `lessons.md` files, read them first: they're what earlier
    work got wrong. Then read the brief in your task file. If it's unclear in a way that would waste work, run

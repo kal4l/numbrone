@@ -1,13 +1,18 @@
 # numbrone
 
-> numbrone is an independent community project built on top of [herdr](https://herdr.dev).
-> It is not made by or affiliated with the herdr team.
+> numbrone is an independent community project built on top of [Herdr](https://herdr.dev).
+> It is not made by or affiliated with the Herdr team.
+>
+> This fork runs on the **Herdr app** (herdr-core and its `hc` CLI). The original,
+> [stevenmichaelthomas/numbrone](https://github.com/stevenmichaelthomas/numbrone), runs on
+> Herdr TUI (the `herdr` terminal program). The two don't share agents, so use the one that
+> matches the Herdr you run.
 
 **A chief of staff for your agents.** You give one agent requests in plain language: code
 changes, research, documents, emails, whatever your projects need.
 It works out which of your projects each request belongs to and hands it to that project's
 manager. The manager runs workers in parallel, each in its own git worktree, and everyone
-reports back up. All of it runs in [herdr](https://herdr.dev), so you can watch any agent at any time.
+reports back up. All of it runs in the [Herdr app](https://herdr.dev), so you can watch any agent at any time.
 
 We all need a numbrone at work. This is yours.
 
@@ -22,10 +27,10 @@ We all need a numbrone at work. This is yours.
            ▼                          ▼
    ┌───────────────┐          ┌───────────────┐   ◀── sources each manager watches
    │  manager-api  │          │  manager-web  │       (Sentry, Datadog, ...)
-   └───────┬───────┘          └───────┬───────┘   one per project: herdr workspace numbrone/<project>
+   └───────┬───────┘          └───────┬───────┘   one per project: Herdr space numbrone/<project>
       ┌────┴─────────┐                │
       ▼              ▼                ▼
- worker-rate-   worker-fix-     worker-new-       one per task: herdr tab and git worktree
+ worker-rate-   worker-fix-     worker-new-       one per task: Herdr tab and git worktree
  limit          login           navbar                               on branch numbrone/<task>
 
   reports flow back up:  worker ──▶ manager ──▶ chief ──▶ you
@@ -33,7 +38,7 @@ We all need a numbrone at work. This is yours.
 
 - **Chief**: the agent you talk to. Beyond quick answers, it doesn't do the work itself. It
   routes and delegates requests, and it tells you what's happening.
-- **Managers**: one per project, living in that project's herdr workspace. A manager answers
+- **Managers**: one per project, living in that project's Herdr space. A manager answers
   small things itself and spawns a worker for everything else: code, research, writing, emails.
   It reviews their work before reporting it as ready.
 - **Workers**: one per task, each in its own tab and git worktree, so many tasks run at once
@@ -48,10 +53,12 @@ can read and edit.
 
 ## Requirements
 
-- [herdr](https://herdr.dev) (`curl -fsSL https://herdr.dev/install.sh | sh`)
+- The [Herdr app](https://herdr.dev) (`curl -fsSL https://releases.herdr.dev/app/install.sh | sh`),
+  which installs herdr-core and its `hc` CLI
 - `git` and `jq`
-- A coding agent herdr supports. The default is [Claude Code](https://claude.com/claude-code);
-  Codex, Gemini, OpenCode and others work too (see [Using another agent](#using-another-agent)).
+- A coding agent that reports its status to Herdr (OSC 7501). The default is
+  [Claude Code](https://claude.com/claude-code) 2.1.295 or later. Others work too (see
+  [Using another agent](#using-another-agent)).
 - macOS or Linux
 
 ## Setup
@@ -61,22 +68,22 @@ can read and edit.
 With the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```bash
-npx skills add stevenmichaelthomas/numbrone -g
+npx skills add kal4l/numbrone -g
 ```
 
 Or by hand:
 
 ```bash
-git clone https://github.com/stevenmichaelthomas/numbrone.git
+git clone https://github.com/kal4l/numbrone.git
 cp -r numbrone/skills/numbrone ~/.claude/skills/
 ```
 
-### 2. Start herdr and your agent
+### 2. Start Herdr and your agent
+
+Open the Herdr app, open a terminal tab, and start your agent there:
 
 ```bash
-herdr                                # launch or attach to herdr
-herdr integration install claude     # once: lets herdr track Claude sessions
-claude                               # start Claude Code in a herdr pane
+claude
 ```
 
 ### 3. Run the setup skill
@@ -89,7 +96,7 @@ In Claude Code, type:
 
 The skill walks you through:
 
-1. **Checks**: that herdr, git and jq are present.
+1. **Checks**: that Herdr, git and jq are present.
 2. **The numbrone home**: the folder where the chief lives (default `~/.numbrone`).
 3. **Your projects**: give it paths, or a parent folder to pick git repositories from.
 4. **Context**: it reads each project (README, manifests, layout, recent history) and writes
@@ -98,11 +105,11 @@ The skill walks you through:
    or Sentry errors (see [Inputs](#inputs-you-or-anything-else)).
 6. **Knowledge** (optional): a few questions about your goals and standards, to give the chief a head start.
 7. **Agent settings**: which agent to use, and how many permission prompts you want (see below).
-8. **Managers**: it opens one herdr workspace per project and starts a manager in each.
+8. **Managers**: it opens one Herdr space per project and starts a manager in each.
 
 ### 4. Start your chief of staff
 
-Open a new herdr pane and run:
+Open a new tab in Herdr and run:
 
 ```bash
 cd ~/.numbrone && claude
@@ -113,9 +120,9 @@ The chief reads `~/.numbrone/CLAUDE.md` and registers itself. From then on, just
 > Fix the flaky login test in the API, and add a dark mode toggle to the web application.
 
 It splits that into two tasks, hands each to the right manager, and tells you. Managers spawn
-workers, and the workers' tabs appear in each project's workspace in herdr. When something
+workers, and the workers' tabs appear in each project's space in Herdr. When something
 needs you (a question, or work ready for review), the chief gets a `[numbrone] …` message and
-passes it on. herdr also shows a notification.
+passes it on. Herdr shows that the chief needs you, as it does for any agent.
 
 Ask "what's going on?" at any time, or run `numbrone status` yourself. To use the
 `numbrone` command from your own shell, add it to your PATH:
@@ -301,7 +308,7 @@ For this to work, two things go on the record:
 | Give work | Tell the chief in plain language |
 | See progress | Ask the chief, or `numbrone status` |
 | See one task in full | `numbrone status <task>` (brief, status, full log) |
-| Watch an agent work | Click its workspace and tab in herdr |
+| Watch an agent work | Click its space and tab in Herdr |
 | Accept finished work | Tell the chief, and say what you changed if anything. For code, review the `numbrone/<task>` branch and merge it your usual way first |
 | Add a project | Run `/numbrone` again, or `numbrone add` + write its `context.md` + `numbrone up <name>` |
 | Restart managers | `numbrone up` (after a reboot, for example) |
@@ -362,20 +369,22 @@ The login test fails about 1 in 5 runs on CI. Find out why and fix it ...
 - 2026-11-08 16:05 [manager-api] review: Branch numbrone/fix-flaky-login: awaits the session write ...
 ```
 
-The `numbrone` script is a thin wrapper around the herdr CLI:
+The `numbrone` script is a thin wrapper around `hc`, herdr-core's CLI. Each agent runs in an hc
+terminal with the same name (`manager-api`, `worker-fix-login`) and a `numbrone=<name>` label.
+Its `herdr.space` and `herdr.tab` labels put it in the Herdr window:
 
-| Command | What it does in herdr / git |
+| Command | What it does in hc / git |
 | --- | --- |
-| `numbrone up [project]` | `herdr workspace create --label numbrone/<project>`, then `herdr agent start manager-<project>` |
-| `numbrone delegate <project> <task> "<brief>" [kind]` | Writes `tasks/<task>.md` (kind is one word: `code`, `research`, `email`, ...), then `herdr agent prompt manager-<project>` |
-| `numbrone spawn <task>` | `git worktree add <project>/.numbrone/worktrees/<task> -b numbrone/<task>`, `herdr tab create`, `herdr agent start worker-<task>` |
-| `numbrone report <task> <status> "<note>"` | Updates the task file; on `blocked`/`review`/`done` it messages one level up (worker → manager → chief) and shows a herdr notification |
-| `numbrone status [task]` | Reads task files plus live agent states (`herdr agent get`) |
-| `numbrone send-back <task> "<what to fix>"` | Records the rework in the task file and log, then `herdr agent prompt` one level down (manager → worker, chief → manager) |
-| `numbrone close <task> <accepted\|changed\|dropped> ["<note>"]` | Records your verdict; for work with a worker, `herdr tab close` it and `git worktree remove` (keeps the branch) |
+| `numbrone up [project]` | `hc run --name manager-<project>` in space `numbrone/<project>` |
+| `numbrone delegate <project> <task> "<brief>" [kind]` | Writes `tasks/<task>.md` (kind is one word: `code`, `research`, `email`, ...), then `hc send` to `manager-<project>` |
+| `numbrone spawn <task>` | `git worktree add <project>/.numbrone/worktrees/<task> -b numbrone/<task>`, then `hc run --name worker-<task>` in a new tab |
+| `numbrone report <task> <status> "<note>"` | Updates the task file; on `blocked`/`review`/`done` it messages one level up (worker → manager → chief) |
+| `numbrone status [task]` | Reads task files plus live agent states (`hc ls`) |
+| `numbrone send-back <task> "<what to fix>"` | Records the rework in the task file and log, then `hc send` one level down (manager → worker, chief → manager) |
+| `numbrone close <task> <accepted\|changed\|dropped> ["<note>"]` | Records your verdict; for work with a worker, `hc kill` it (which closes its tab) and `git worktree remove` (keeps the branch) |
 | `numbrone stats [days]` | Per-task numbers and verdicts from the task files, plus `git log` / `git merge-base` for branches |
-| `numbrone dream [--force]` | Once a day: `herdr tab create` next to the chief, then `herdr agent start dreamer` |
-| `numbrone chief` | `herdr agent rename <this pane> chief`, so reports can reach it |
+| `numbrone dream [--force]` | Once a day: `hc run --name dreamer` in a tab next to the chief |
+| `numbrone chief` | `hc label <this terminal> numbrone=chief`, so reports can reach it |
 | `numbrone log ["<note>" \| <date>]` | Appends a note to today's work log, or prints a day's log |
 
 Worktrees go in `<project>/.numbrone/worktrees/`, listed in the repository's local `.git/info/exclude`. They
@@ -389,14 +398,14 @@ Run `numbrone` with no arguments for the full command list.
 `~/.numbrone/settings.sh`:
 
 ```bash
-AGENT_KIND=claude       # any `herdr agent start --kind` value
+AGENT_KIND=claude       # the agent's command; it gets its first prompt as its last argument
 AGENT_ARGUMENTS=""      # extra arguments for the agent
 BASE_BRANCH=""          # branch new worktrees start from ("" = project's current HEAD)
-PING_CHIEF=1            # 0 = don't type reports into the chief; just log and notify
+PING_CHIEF=1            # 0 = don't type reports into the chief; just log them
 DREAM_HOUR=3            # the daily dream runs at the first hourly check after this hour
 ```
 
-**Permission prompts.** Workers stop at every permission prompt and show as `blocked` in herdr
+**Permission prompts.** Workers stop at every permission prompt and show as `blocked` in Herdr
 until you answer. That's the safe default. To cut down on prompts with Claude Code, for example:
 
 ```bash
@@ -406,13 +415,14 @@ AGENT_ARGUMENTS="--permission-mode acceptEdits"
 Pick what you're comfortable with. Agents run on your machine with your access.
 
 **Folder trust.** The first time Claude Code opens a project, it asks whether you trust the
-folder. If a manager hits this, `numbrone` shows a notification and waits up to 5 minutes for you to
-answer in herdr. Workers inherit their project's trust, so they won't ask again.
+folder. If a manager hits this, it shows as `blocked` in Herdr until you answer, then starts on its
+first prompt. Workers inherit their project's trust, so they won't ask again.
 
 ## Using another agent
 
-Set `AGENT_KIND` in `settings.sh` (for example `codex`, `gemini`, `opencode`) and install its herdr
-integration (`herdr integration install codex`). The role files are plain Markdown and the numbrone
+Set `AGENT_KIND` in `settings.sh` (for example `codex` or `pi`). The agent must report its status to
+Herdr (it shows one in Herdr's agent list) and take its first prompt as its last argument. If it
+needs a flag right before the prompt, put that flag last in `AGENT_ARGUMENTS`. The role files are plain Markdown and the numbrone
 home folder has an `AGENTS.md` symlink, so any agent that reads `AGENTS.md` can be the chief. You
 can install the skill for that agent with `npx skills add … -a <agent>`, or run
 `bash skills/numbrone/scripts/numbrone init ~/.numbrone` yourself and follow `skills/numbrone/SKILL.md` by hand.
@@ -432,11 +442,12 @@ can install the skill for that agent with `npx skills add … -a <agent>`, or ru
 | Symptom | Fix |
 | --- | --- |
 | `numbrone: no numbrone home found` | Run `~/.numbrone/bin/numbrone …` (not a copy elsewhere), or set `NUMBRONE_HOME=~/.numbrone` |
-| A manager or worker shows `blocked` | It's waiting for an answer. Click its tab in herdr, or `herdr agent read <name> --source recent-unwrapped --lines 80` |
+| A manager or worker shows `blocked` | It's waiting for an answer. Click its tab in Herdr, or `hc read <name> --lines 80` |
 | Reports don't reach the chief | Run `numbrone chief` in the chief's session (it registers the name `chief`) |
-| `manager-x already running` but it seems stuck | `herdr agent read manager-x …` to see its screen; close its tab in herdr and run `numbrone up x` |
+| `manager-x already running` but it seems stuck | `hc read manager-x --lines 80` to see its screen; close its tab in Herdr and run `numbrone up x` |
 | Managers gone after a reboot | `numbrone up` |
-| Agent states look wrong | `herdr integration status`; `herdr agent explain <name>` |
+| Agent shows `-` in `numbrone status` while it runs | It isn't reporting its status. Update the agent (Claude Code 2.1.295 or later); `hc get <name>` shows `status: null` |
+| Tabs show numbers instead of names | The Herdr window was closed when numbrone started them. Rename them, or ignore it |
 
 ## Uninstall
 
@@ -444,7 +455,7 @@ can install the skill for that agent with `npx skills add … -a <agent>`, or ru
 rm -rf ~/.claude/skills/numbrone ~/.numbrone
 ```
 
-Then close the `numbrone/*` workspaces in herdr. Task branches (`numbrone/*`) stay in your repositories until you
+Then close the `numbrone/*` spaces in Herdr. Task branches (`numbrone/*`) stay in your repositories until you
 delete them; any leftover worktrees can be removed with `git worktree remove <path>`.
 
 ## License

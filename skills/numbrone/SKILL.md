@@ -1,6 +1,6 @@
 ---
 name: numbrone
-description: Set up a "chief of staff" workflow on herdr. One chief agent routes requests to a manager agent per project, and managers run workers in git worktrees and herdr tabs, all in parallel. Use when the user asks to set up numbrone, a chief of staff or multi-project agent workflow on herdr, or to add a project to an existing numbrone setup.
+description: Set up a "chief of staff" workflow in the Herdr app. One chief agent routes requests to a manager agent per project, and managers run workers in git worktrees and Herdr tabs, all in parallel. Use when the user asks to set up numbrone, a chief of staff or multi-project agent workflow in Herdr, or to add a project to an existing numbrone setup.
 ---
 
 # numbrone setup
@@ -9,9 +9,9 @@ You are setting up a workflow where:
 
 - the **chief of staff** (an agent in the numbrone home folder) takes the user's requests, works out
   which project each belongs to, and delegates;
-- each project has a **manager** agent in its own herdr workspace (`numbrone/<project>`);
+- each project has a **manager** agent in its own Herdr space (`numbrone/<project>`);
 - managers answer small things themselves and spawn **workers** for everything else: code, research, writing, emails. Each worker
-  gets its own git worktree, its own tab in the project's workspace, and its own branch;
+  gets its own git worktree, its own tab in the project's space, and its own branch;
 - workers report to their manager, and managers report to the chief;
 - a daily Markdown work log records outcomes and decisions across all teams, for audits and retros;
 - once a day a **dreamer** agent reads the log, the numbers (`numbrone stats`) and the user's verdict
@@ -27,17 +27,20 @@ arguments to see its commands. Do the steps below in order. Keep the user inform
 Run these checks and fix or report anything missing before continuing:
 
 ```bash
-test "${HERDR_ENV:-}" = 1 && echo "inside herdr"   # must be inside a herdr pane
-herdr status                                       # server must be running
+test -n "${HC_TERMINAL_ID:-}" && echo "inside Herdr"   # must be inside a Herdr app terminal
+hc server status                                      # herdr-core must be running
 command -v git jq
-herdr integration status | grep -E '^claude:'      # or the agent the user wants to use
+claude --version                                      # or the agent the user wants to use
 ```
 
-- Not inside herdr: tell the user to install herdr (`curl -fsSL https://herdr.dev/install.sh | sh`),
-  run `herdr`, start their agent in a pane, and run this skill again. Then stop.
+- Not inside Herdr: tell the user to install the Herdr app
+  (`curl -fsSL https://releases.herdr.dev/app/install.sh | sh`), open it, start their agent in a
+  terminal there, and run this skill again. Then stop. numbrone doesn't work with Herdr TUI
+  (the `herdr` terminal program): its agents live in a different server.
 - `jq` missing: suggest `brew install jq` or `apt install jq`.
-- Integration not installed: offer `herdr integration install claude` (or their agent's kind).
-  Ask before running it, because it writes to the agent's configuration.
+- The agent must report its status to Herdr (OSC 7501). Claude Code does from 2.1.295. If it's
+  older, suggest `claude update`. For another agent, check that it shows a status in Herdr's
+  agent list.
 
 ## 2. Create the numbrone home folder
 
@@ -130,8 +133,9 @@ time just by telling it things.
 
 Open `<numbrone-home>/settings.sh` and confirm two settings with the user:
 
-- `AGENT_KIND`: which agent runs managers and workers (default `claude`).
-- `AGENT_ARGUMENTS`: workers stop at every permission prompt and show as `blocked` in herdr. If
+- `AGENT_KIND`: the command that runs managers and workers (default `claude`). It gets its first
+  prompt as its last argument.
+- `AGENT_ARGUMENTS`: workers stop at every permission prompt and show as `blocked` in Herdr. If
   the user wants fewer interruptions, for Claude Code they can set
   `AGENT_ARGUMENTS="--permission-mode acceptEdits"`. This is their choice; don't pick it for them.
 
@@ -141,14 +145,14 @@ Open `<numbrone-home>/settings.sh` and confirm two settings with the user:
 <numbrone-home>/bin/numbrone up
 ```
 
-This creates one herdr workspace per project (`numbrone/<name>`, in the background) and starts
+This creates one Herdr space per project (`numbrone/<name>`, without switching to it) and starts
 `manager-<name>` in it. Check `numbrone projects`: every manager should show `idle` or `done`.
 
 ## 9. Hand over
 
 Tell the user how to start their chief of staff:
 
-> In herdr, open a pane (or a workspace) in `<numbrone-home>` and start your agent there
+> In Herdr, open a tab (or a space) in `<numbrone-home>` and start your agent there
 > (`cd <numbrone-home> && claude`). It reads `CLAUDE.md`, runs `numbrone chief`, and from then on you
 > give it requests in plain language, such as "add rate limiting to the api". It routes each one,
 > delegates it, and reports back as managers make progress.
