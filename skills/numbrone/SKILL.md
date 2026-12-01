@@ -30,7 +30,7 @@ Run these checks and fix or report anything missing before continuing:
 test -n "${HC_TERMINAL_ID:-}" && echo "inside Herdr"   # must be inside a Herdr app terminal
 hc server status                                      # herdr-core must be running
 command -v git jq
-claude --version                                      # or the agent the user wants to use
+pi --version                                          # or the agent the user wants to use
 ```
 
 - Not inside Herdr: tell the user to install the Herdr app
@@ -38,9 +38,8 @@ claude --version                                      # or the agent the user wa
   terminal there, and run this skill again. Then stop. numbrone doesn't work with Herdr TUI
   (the `herdr` terminal program): its agents live in a different server.
 - `jq` missing: suggest `brew install jq` or `apt install jq`.
-- The agent must report its status to Herdr (OSC 7501). Claude Code does from 2.1.295. If it's
-  older, suggest `claude update`. For another agent, check that it shows a status in Herdr's
-  agent list.
+- The agent must report its status to Herdr (OSC 7501). pi does. For another agent, check that
+  it shows a status in Herdr's agent list (Claude Code does from 2.1.295).
 
 ## 2. Create the numbrone home folder
 
@@ -113,7 +112,7 @@ Each line says what to check, how to filter it, and how often, for example
 
 Agents read sources through MCP connectors or CLIs (such as `gh`) available to the agent. Check
 that each source is reachable from this session, and tell the user which ones aren't connected
-yet. Agents set up their loops when they start (in Claude Code, with `/loop`).
+yet. Agents set up their loops when they start, with `numbrone every <minutes> "<what to check>"`.
 
 ## 6. Seed the chief's knowledge (optional)
 
@@ -133,11 +132,11 @@ time just by telling it things.
 
 Open `<numbrone-home>/settings.sh` and confirm two settings with the user:
 
-- `AGENT_KIND`: the command that runs managers and workers (default `claude`). It gets its first
+- `AGENT_KIND`: the command that runs managers and workers (default `pi`). It gets its first
   prompt as its last argument.
-- `AGENT_ARGUMENTS`: workers stop at every permission prompt and show as `blocked` in Herdr. If
-  the user wants fewer interruptions, for Claude Code they can set
-  `AGENT_ARGUMENTS="--permission-mode acceptEdits"`. This is their choice; don't pick it for them.
+- `AGENT_ARGUMENTS`: extra arguments before the first prompt, for example
+  `--model <provider/id>` to give managers and workers a different model than the user's default.
+  Leave it empty unless the user wants one.
 
 ## 8. Start the managers
 
@@ -153,7 +152,7 @@ This creates one Herdr space per project (`numbrone/<name>`, without switching t
 Tell the user how to start their chief of staff:
 
 > In Herdr, open a tab (or a space) in `<numbrone-home>` and start your agent there
-> (`cd <numbrone-home> && claude`). It reads `CLAUDE.md`, runs `numbrone chief`, and from then on you
+> (`cd <numbrone-home> && pi`). It reads `AGENTS.md`, runs `numbrone chief`, and from then on you
 > give it requests in plain language, such as "add rate limiting to the api". It routes each one,
 > delegates it, and reports back as managers make progress.
 

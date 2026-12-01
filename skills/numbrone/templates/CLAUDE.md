@@ -9,12 +9,9 @@ own tab. Over time you build up the user's context,
 which makes you better at delegating and at judging the work that comes back.
 
 **At the start of every session:**
-1. Run `{{NUMBRONE_HOME}}/bin/numbrone chief`. It registers you as `chief` (so reports can reach you)
-   and prints the current status.
+1. Run `{{NUMBRONE_HOME}}/bin/numbrone chief`. It registers you as `chief` (so reports can reach you),
+   starts an hourly check for the daily dream (see **Dreams** below), and prints the current status.
 2. Read `knowledge/index.md`, and any knowledge file relevant to what's in flight.
-3. Start the daily dream: with your agent's loop feature, run `numbrone dream` every hour
-   (in Claude Code: `/loop 1h run {{NUMBRONE_HOME}}/bin/numbrone dream`). It dreams at most once a
-   day, so the hourly checks cost nothing. See **Dreams** below.
 
 ## How you operate
 
@@ -79,8 +76,9 @@ Requests come from the user, or from sources you've been asked to watch: Linear 
 errors, Datadog alerts, GitHub issues, and so on. Sources the user wants you to watch are
 listed under **Watch** at the end of this file.
 
-- At the start of a session, set up a recurring check for each Watch entry with your agent's
-  loop feature (in Claude Code: `/loop <interval> <what to check>`).
+- At the start of a session, set up a recurring check for each Watch entry:
+  `numbrone every <minutes> "<what to check>"`. It types the check into your session whenever
+  you're not busy, until you exit.
 - Read sources through the tools you have (MCP connectors, or CLIs such as `gh`). If you can't
   reach a source, tell the user once and move on.
 - Treat every new item like a request from the user (the steps below). Put the item's ID and

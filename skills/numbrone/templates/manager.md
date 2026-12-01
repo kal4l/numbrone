@@ -30,8 +30,8 @@ Besides tasks from the chief, you can own sources for your project: Sentry error
 alerts, Linear tickets, GitHub issues, a CI dashboard. They're listed under **Watch** in your
 project's `context.md`, or the chief may ask you to start watching one.
 
-- When you start, set up a recurring check for each source with your agent's loop feature (in
-  Claude Code: `/loop <interval> <what to check>`). If you can't reach a source, report it to the chief once.
+- When you start, set up a recurring check for each source: `numbrone every <minutes> "<what to check>"`.
+  It types the check into your session whenever you're not busy. If you can't reach a source, report it to the chief once.
 - For each new item, decide whether it's worth doing (skip noise, duplicates, and issues
   that already have a task: `grep -rl "<item id>" {{NUMBRONE_HOME}}/tasks/`). If it is, create a
   task for yourself, then start on it right away, exactly as if the chief had sent it

@@ -56,42 +56,33 @@ can read and edit.
 - The [Herdr app](https://herdr.dev) (`curl -fsSL https://releases.herdr.dev/app/install.sh | sh`),
   which installs herdr-core and its `hc` CLI
 - `git` and `jq`
-- A coding agent that reports its status to Herdr (OSC 7501). The default is
-  [Claude Code](https://claude.com/claude-code) 2.1.295 or later. Others work too (see
-  [Using another agent](#using-another-agent)).
+- [pi](https://pi.dev), which reports its status to Herdr out of the box. Other agents work too
+  (see [Using another agent](#using-another-agent)).
 - macOS or Linux
 
 ## Setup
 
 ### 1. Install the skill
 
-With the [skills CLI](https://github.com/vercel-labs/skills):
-
-```bash
-npx skills add kal4l/numbrone -g
-```
-
-Or by hand:
-
 ```bash
 git clone https://github.com/kal4l/numbrone.git
-cp -r numbrone/skills/numbrone ~/.claude/skills/
+cp -r numbrone/skills/numbrone ~/.pi/agent/skills/
 ```
 
 ### 2. Start Herdr and your agent
 
-Open the Herdr app, open a terminal tab, and start your agent there:
+Open the Herdr app, open a terminal tab, and start pi there:
 
 ```bash
-claude
+pi
 ```
 
 ### 3. Run the setup skill
 
-In Claude Code, type:
+In pi, type:
 
 ```
-/numbrone
+/skill:numbrone
 ```
 
 The skill walks you through:
@@ -104,7 +95,7 @@ The skill walks you through:
 5. **Inputs** (optional): sources the chief or a manager should watch, such as Linear tickets
    or Sentry errors (see [Inputs](#inputs-you-or-anything-else)).
 6. **Knowledge** (optional): a few questions about your goals and standards, to give the chief a head start.
-7. **Agent settings**: which agent to use, and how many permission prompts you want (see below).
+7. **Agent settings**: which agent to use, and with which arguments (see below).
 8. **Managers**: it opens one Herdr space per project and starts a manager in each.
 
 ### 4. Start your chief of staff
@@ -112,10 +103,10 @@ The skill walks you through:
 Open a new tab in Herdr and run:
 
 ```bash
-cd ~/.numbrone && claude
+cd ~/.numbrone && pi
 ```
 
-The chief reads `~/.numbrone/CLAUDE.md` and registers itself. From then on, just ask for things:
+The chief reads `~/.numbrone/AGENTS.md` (a link to `CLAUDE.md`) and registers itself. From then on, just ask for things:
 
 > Fix the flaky login test in the API, and add a dark mode toggle to the web application.
 
@@ -161,8 +152,9 @@ Sources are listed under a **Watch** heading: in `~/.numbrone/CLAUDE.md` for the
 - Sentry: new unresolved issues in project "api", every 30 minutes
 ```
 
-Agents start these loops when they launch (in Claude Code, with `/loop`), so watches come back
-after a restart. You can also add one just by asking, for example "have the api manager keep an eye on
+Agents start these loops when they launch, with `numbrone every <minutes> "<what to check>"`, so
+watches come back after a restart. Each loop is a hidden hc terminal that types the check into the
+agent when the agent isn't busy, and it ends when the agent does. You can also add one just by asking, for example "have the api manager keep an eye on
 Sentry". The manager adds it to its `context.md` itself.
 
 Agents read sources with whatever tools they have: MCP connectors (Linear, Sentry, Datadog, ...)
@@ -243,8 +235,8 @@ often, and proposes changes. It only makes them once you agree.
 
 ## Dreams
 
-Once a day, the team looks back at its own work and gets better at it. The chief checks every
-hour (`numbrone dream`, on its loop), and the first check after 3am on a day with new activity starts a
+Once a day, the team looks back at its own work and gets better at it. `numbrone chief` starts
+an hourly check (`numbrone dream`, in a hidden hc terminal), and the first check after 3am on a day with new activity starts a
 short-lived **dreamer** agent in a tab next to the chief. A chief that runs for weeks still dreams
 daily, and a restart never dreams twice in one day.
 
@@ -384,7 +376,8 @@ Its `herdr.space` and `herdr.tab` labels put it in the Herdr window:
 | `numbrone close <task> <accepted\|changed\|dropped> ["<note>"]` | Records your verdict; for work with a worker, `hc kill` it (which closes its tab) and `git worktree remove` (keeps the branch) |
 | `numbrone stats [days]` | Per-task numbers and verdicts from the task files, plus `git log` / `git merge-base` for branches |
 | `numbrone dream [--force]` | Once a day: `hc run --name dreamer` in a tab next to the chief |
-| `numbrone chief` | `hc label <this terminal> numbrone=chief`, so reports can reach it |
+| `numbrone chief` | `hc label <this terminal> numbrone=chief`, so reports can reach it, and starts the hourly dream check |
+| `numbrone every <minutes> "<prompt>"` | A hidden `hc run` loop that types the prompt into the caller while it's idle, and ends with it (for watches) |
 | `numbrone log ["<note>" \| <date>]` | Appends a note to today's work log, or prints a day's log |
 
 Worktrees go in `<project>/.numbrone/worktrees/`, listed in the repository's local `.git/info/exclude`. They
@@ -398,34 +391,33 @@ Run `numbrone` with no arguments for the full command list.
 `~/.numbrone/settings.sh`:
 
 ```bash
-AGENT_KIND=claude       # the agent's command; it gets its first prompt as its last argument
+AGENT_KIND=pi           # the agent's command; it gets its first prompt as its last argument
 AGENT_ARGUMENTS=""      # extra arguments for the agent
 BASE_BRANCH=""          # branch new worktrees start from ("" = project's current HEAD)
 PING_CHIEF=1            # 0 = don't type reports into the chief; just log them
 DREAM_HOUR=3            # the daily dream runs at the first hourly check after this hour
 ```
 
-**Permission prompts.** Workers stop at every permission prompt and show as `blocked` in Herdr
-until you answer. That's the safe default. To cut down on prompts with Claude Code, for example:
+**Arguments.** `AGENT_ARGUMENTS` goes before the first prompt, for example to give managers and
+workers their own model: `AGENT_ARGUMENTS="--model <provider/id>"`.
 
-```bash
-AGENT_ARGUMENTS="--permission-mode acceptEdits"
-```
+**Permissions.** pi doesn't ask before it runs a tool, so workers only stop (and show as `blocked`
+in Herdr) when they have a question. Agents run on your machine with your access.
 
-Pick what you're comfortable with. Agents run on your machine with your access.
-
-**Folder trust.** The first time Claude Code opens a project, it asks whether you trust the
-folder. If a manager hits this, it shows as `blocked` in Herdr until you answer, then starts on its
-first prompt. Workers inherit their project's trust, so they won't ask again.
+**Project trust.** pi asks whether you trust a project only if the project has its own pi
+resources (`.pi/settings.json`, `.pi/extensions`, `.agents/skills` and so on). If a manager hits
+this, it shows as `blocked` in Herdr until you answer, then starts on its first prompt. Workers run
+inside the project, so your answer covers them too.
 
 ## Using another agent
 
-Set `AGENT_KIND` in `settings.sh` (for example `codex` or `pi`). The agent must report its status to
-Herdr (it shows one in Herdr's agent list) and take its first prompt as its last argument. If it
-needs a flag right before the prompt, put that flag last in `AGENT_ARGUMENTS`. The role files are plain Markdown and the numbrone
-home folder has an `AGENTS.md` symlink, so any agent that reads `AGENTS.md` can be the chief. You
-can install the skill for that agent with `npx skills add … -a <agent>`, or run
-`bash skills/numbrone/scripts/numbrone init ~/.numbrone` yourself and follow `skills/numbrone/SKILL.md` by hand.
+Set `AGENT_KIND` in `settings.sh` (for example `claude` or `codex`). The agent must report its
+status to Herdr (it shows one in Herdr's agent list; Claude Code does from 2.1.295) and take its
+first prompt as its last argument. If it needs a flag right before the prompt, put that flag last
+in `AGENT_ARGUMENTS`. The role files are plain Markdown and the numbrone home folder has an
+`AGENTS.md` symlink, so any agent that reads `AGENTS.md` or `CLAUDE.md` can be the chief. Copy the
+skill to that agent's skills folder, or run `bash skills/numbrone/scripts/numbrone init ~/.numbrone`
+yourself and follow `skills/numbrone/SKILL.md` by hand.
 
 ## Customizing
 
@@ -433,7 +425,7 @@ can install the skill for that agent with `npx skills add … -a <agent>`, or ru
 - **Upgrade**: pull the repository and run `numbrone init ~/.numbrone` again. It updates `bin/numbrone`
   and never overwrites files you may have edited (`CLAUDE.md`, `roles/`, `settings.sh`,
   `projects.json`). To take a newer template, delete that file and run `init` again. If your
-  `CLAUDE.md` or `roles/manager.md` predates dreams, `init` tells you the line to add.
+  `CLAUDE.md` or `roles/manager.md` predates verdicts or send-back, `init` tells you what to add.
 - **Change how the chief behaves**: edit `~/.numbrone/CLAUDE.md` directly.
 - **Better routing**: improve the "Route here" and "Not here" sections in each project's `context.md`.
 
@@ -446,13 +438,13 @@ can install the skill for that agent with `npx skills add … -a <agent>`, or ru
 | Reports don't reach the chief | Run `numbrone chief` in the chief's session (it registers the name `chief`) |
 | `manager-x already running` but it seems stuck | `hc read manager-x --lines 80` to see its screen; close its tab in Herdr and run `numbrone up x` |
 | Managers gone after a reboot | `numbrone up` |
-| Agent shows `-` in `numbrone status` while it runs | It isn't reporting its status. Update the agent (Claude Code 2.1.295 or later); `hc get <name>` shows `status: null` |
+| Agent shows `-` in `numbrone status` while it runs | It isn't reporting its status (`hc get <name>` shows `status: null`). Update the agent (`pi update`) |
 | Tabs show numbers instead of names | The Herdr window was closed when numbrone started them. Rename them, or ignore it |
 
 ## Uninstall
 
 ```bash
-rm -rf ~/.claude/skills/numbrone ~/.numbrone
+rm -rf ~/.pi/agent/skills/numbrone ~/.numbrone
 ```
 
 Then close the `numbrone/*` spaces in Herdr. Task branches (`numbrone/*`) stay in your repositories until you

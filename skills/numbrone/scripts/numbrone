@@ -32,7 +32,10 @@ Setup
   numbrone remove <name>                         unregister a project
   numbrone projects                              list registered projects
   numbrone up [name]                             start a Herdr space + manager for each project
-  numbrone chief                                 mark the current agent as the chief, then show status
+  numbrone chief                                 mark the current agent as the chief, start the hourly
+                                                 dream check, then show status
+  numbrone every <minutes> "<prompt>"            type a prompt into the calling agent on a schedule
+                                                 (for watches), until that agent ends
 
 Work
   numbrone delegate <project> <task> "<brief>" [kind]
@@ -72,7 +75,7 @@ load() {
   [ -f "$NUMBRONE_HOME/projects.json" ] || die "no numbrone home found at $NUMBRONE_HOME (run: numbrone init <folder>)"
   command -v jq >/dev/null || die "jq is required"
   command -v hc >/dev/null || die "hc (herdr-core) is required: install the Herdr app from https://herdr.dev"
-  AGENT_KIND=claude AGENT_ARGUMENTS="" BASE_BRANCH="" PING_CHIEF=1 DREAM_HOUR=3
+  AGENT_KIND=pi AGENT_ARGUMENTS="" BASE_BRANCH="" PING_CHIEF=1 DREAM_HOUR=3
   # shellcheck source=/dev/null
   [ -f "$NUMBRONE_HOME/settings.sh" ] && . "$NUMBRONE_HOME/settings.sh"
   return 0
@@ -152,7 +155,7 @@ start_agent() { # <name> <space id> <space name, or "" to leave it> <tab name> <
       *) return ;;
     esac
   done
-  die "$name didn't report a status within 2 minutes. numbrone needs an agent that reports OSC 7501 (Claude Code 2.1.295 or later). See: hc read $name"
+  die "$name didn't report a status within 2 minutes. numbrone needs an agent that reports OSC 7501, such as pi. See: hc read $name"
 }
 
 # ── setup ──────────────────────────────────────────────────────────────────
@@ -176,9 +179,7 @@ command_init() {
   [ -f "$home/knowledge/index.md" ] || cp "$skill_folder/templates/knowledge-index.md" "$home/knowledge/index.md"
   mkdir -p "$home/log/dreams"
   echo "numbrone home ready at $home"
-  # Older homes keep their edited CLAUDE.md, so say what dreaming needs from it.
-  grep -q "numbrone dream" "$home/CLAUDE.md" ||
-    echo "note: to turn on daily dreams, add to the chief's session start in $home/CLAUDE.md: run \`numbrone dream\` every hour with your agent's loop feature"
+  # Older homes keep their edited files, so say what newer features need from them.
   grep -q "verdict" "$home/CLAUDE.md" ||
     echo "note: $home/CLAUDE.md predates verdicts; have the chief close every task, of any kind, with \`numbrone close <task> <accepted|changed|dropped> \"<note>\"\` and pass a kind to \`numbrone delegate\`"
   grep -q "send-back" "$home/roles/manager.md" ||
@@ -242,8 +243,25 @@ command_chief() {
   local t
   for t in $(terminals chief); do hc label "$t" numbrone= >/dev/null; done   # a previous chief
   hc label "$HC_TERMINAL_ID" numbrone=chief >/dev/null
+  # Check for a dream every hour (numbrone dream skips when there's nothing to do). It's a hidden hc
+  # terminal started from this one, so it ends with it. Its name keeps it to one.
+  hc run --bg --no-notify --name numbrone-dream-clock -- sh -c 'while :; do "$0" dream; sleep 3600; done' \
+    "$NUMBRONE_HOME/bin/numbrone" >/dev/null 2>&1 || true
   echo "this agent is now 'chief'"
   command_status
+}
+
+# Watches: a hidden hc terminal started from the caller, so it ends when the caller does. It types
+# the prompt only while the caller is idle or done, so prompts never pile up behind work.
+command_every() {
+  [ $# -eq 2 ] && [[ "$1" =~ ^[1-9][0-9]*$ ]] || die 'usage: numbrone every <minutes> "<prompt>"'
+  [ -n "${HC_TERMINAL_ID:-}" ] || die "run this from an agent inside Herdr"
+  load
+  hc run --bg --no-notify --label "numbrone.every=$(my_name)" -- sh -c '
+    while sleep "$1"; do
+      case "$(hc get "$2" --json | jq -r ".status.state // empty")" in idle|done) hc send "$2" "$3" ;; esac >/dev/null 2>&1
+    done' sh "$(( $1 * 60 ))" "$HC_TERMINAL_ID" "$2" >/dev/null || die "could not start the schedule"
+  echo "every $1 minutes until you exit: $2"
 }
 
 # ── work ───────────────────────────────────────────────────────────────────
@@ -604,7 +622,7 @@ dream_done() { # <summary>
 
 command="${1:-help}"; shift || true
 case "$command" in
-  init|add|remove|projects|up|chief|delegate|spawn|report|status|close|log|stats|dream) "command_$command" "$@" ;;
+  init|add|remove|projects|up|chief|every|delegate|spawn|report|status|close|log|stats|dream) "command_$command" "$@" ;;
   send-back) command_send_back "$@" ;;
   help|-h|--help) usage ;;
   *) usage; exit 2 ;;

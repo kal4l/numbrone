@@ -1,15 +1,13 @@
 # numbrone settings. bin/numbrone reads this file as a shell script, so use shell syntax.
 
-# The command that starts an agent for managers and workers: claude, codex, pi, ...
-# It must report its status to Herdr (OSC 7501; Claude Code 2.1.295 or later does), and take
-# its first prompt as its last argument, like `claude "<prompt>"`.
-AGENT_KIND=claude
+# The command that starts an agent for managers and workers: pi, claude, codex, ...
+# It must report its status to Herdr (OSC 7501; pi does), and take its first prompt as
+# its last argument, like `pi "<prompt>"`.
+AGENT_KIND=pi
 
 # Extra arguments passed to that agent when it starts, before the first prompt.
+# For example, a model for managers and workers: AGENT_ARGUMENTS="--model <provider/id>"
 # If your agent needs a flag right before its first prompt, put that flag last.
-# Workers wait for you every time they hit a permission prompt (they show as
-# "blocked" in Herdr). To let them edit files without asking, for Claude Code:
-#   AGENT_ARGUMENTS="--permission-mode acceptEdits"
 AGENT_ARGUMENTS=""
 
 # Branch new worktrees start from. Empty = the project's current HEAD.
